@@ -1,0 +1,188 @@
+{{> layout/header}}
+<style>
+    /* 우측 가운데 고정 버튼 */
+    .similar-fixed-btn{
+      position: fixed; top:50%; right:16px; transform: translateY(-50%);
+      z-index:1040; border-radius:9999px; padding:.6rem 1rem;
+      box-shadow:0 2px 10px rgba(0,0,0,.12);
+    }
+    @media (max-width: 992px){
+      .similar-fixed-btn{ top:auto; right:16px; bottom:16px; transform:none; }
+    }
+    #ai-list .list-group-item{ word-break: keep-all; }
+    #ai-list h6{ font-weight:700; }
+</style>
+<div class="container mt-5 mb-5" style="max-width: 800px;">
+    <h2 class="fw-bold mb-3">{{post.title}}</h2>
+
+    <div class="mb-2 text-muted">
+        카테고리:
+        {{#post.category}}{{name}}{{/post.category}}
+        {{^post.category}}{{post.categoryName}}{{/post.category}}
+        |
+        작성일: {{post.generationDate}}
+    </div>
+
+    <hr>
+
+    {{#post.imageUrl}}
+        <figure class="mb-4">
+            <img src="{{post.imageUrl}}" alt="{{post.title}}" class="img-fluid rounded shadow-sm">
+        </figure>
+    {{/post.imageUrl}}
+
+    <div class="mb-4" style="min-height:120px;">
+        {{post.content}}
+    </div>
+
+    <div class="mb-4 d-flex gap-2">
+        <a href="/view/posts" class="btn btn-secondary">목록으로</a>
+
+        {{#isMyPost}}
+            <a href="/view/posts/{{post.id}}/edit" class="btn btn-outline-primary">수정</a>
+            <form method="post" action="/view/posts/{{post.id}}/delete" style="display:inline;">
+                {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                <button type="submit" class="btn btn-outline-danger" onclick="return confirm('이 글을 삭제할까요?')">삭제</button>
+            </form>
+        {{/isMyPost}}
+    </div>
+
+    <!-- 댓글 목록 -->
+    <section class="mb-5">
+        <div class="d-flex align-items-center justify-content-between">
+            <h4 class="mb-3">댓글 ({{commentsCount}})</h4>
+            <small class="text-muted">※ 댓글 기능은 <strong>변호사만</strong> 이용할 수 있습니다.</small>
+        </div>
+
+        {{#comments}}
+            <div id="c{{id}}" class="card mb-2">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div class="d-flex gap-2 align-items-center">
+                            {{#lawyerProfileImage}}
+                                <img src="{{lawyerProfileImage}}" alt="프로필" class="rounded-circle" style="width:36px;height:36px;object-fit:cover;">
+                            {{/lawyerProfileImage}}
+                            <div>
+                                <div class="fw-bold">
+                                    {{#lawyerName}}{{lawyerName}}{{/lawyerName}}
+                                    {{^lawyerName}}{{lawyer.user.username}}{{/lawyerName}}
+                                </div>
+                                <small class="text-muted">
+                                    {{#createdAt}}{{createdAt}}{{/createdAt}}
+                                    {{^createdAt}}{{generationDate}}{{/createdAt}}
+                                </small>
+                            </div>
+                        </div>
+
+                        {{#canManage}}
+                            <div class="ms-2">
+                                <a href="/view/posts/{{post.id}}/comments/{{id}}/edit" class="btn btn-sm btn-outline-secondary">수정</a>
+                                <form method="post" action="/view/posts/{{post.id}}/comments/{{id}}/delete" class="d-inline">
+                                    {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('이 댓글을 삭제할까요?')">삭제</button>
+                                </form>
+                            </div>
+                        {{/canManage}}
+                    </div>
+
+                    <p class="mb-0 mt-2">{{content}}</p>
+                </div>
+            </div>
+        {{/comments}}
+
+        {{^comments}}
+            <p class="text-muted">아직 댓글이 없습니다.</p>
+        {{/comments}}
+    </section>
+
+    <!-- 댓글 작성: 변호사만 -->
+    {{#canWriteComment}}
+        <section class="mb-5">
+            <h5>댓글 작성</h5>
+            <form method="post" action="/view/posts/{{post.id}}/comments" enctype="application/x-www-form-urlencoded">
+                {{#_csrf}}<input type="hidden" name="{{parameterName}}" value="{{token}}">{{/_csrf}}
+                <div class="mb-3">
+                    <textarea name="content" class="form-control" rows="3" placeholder="댓글을 입력하세요." required></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">댓글 등록</button>
+            </form>
+        </section>
+    {{/canWriteComment}}
+</div>
+
+<!-- 우측 고정 버튼 -->
+<button class="btn btn-dark similar-fixed-btn"
+        type="button"
+        data-bs-toggle="offcanvas"
+        data-bs-target="#similarCasesPanel"
+        aria-controls="similarCasesPanel">
+    유사 판례
+</button>
+
+<!-- Offcanvas 패널 -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="similarCasesPanel"
+     aria-labelledby="similarCasesLabel" data-bs-backdrop="false">
+    <div class="offcanvas-header">
+        <h5 class="offcanvas-title" id="similarCasesLabel">유사 판례</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div id="ai-loading" class="text-muted">분석 중...</div>
+        <div id="ai-list" class="list-group list-group-flush"></div>
+    </div>
+</div>
+<script>
+    (function(){
+      const panel  = document.getElementById('similarCasesPanel');
+      const listEl = document.getElementById('ai-list');
+      const loadEl = document.getElementById('ai-loading');
+      let loaded = false;
+
+      panel.addEventListener('show.bs.offcanvas', async () => {
+        if (loaded) return;
+        listEl.innerHTML = '';
+        loadEl.style.display = 'block';
+
+        try{
+          const res = await fetch('/api/ai/similar-cases/{{post.id}}?limit=10',{credentials:'same-origin'});
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      const items = await res.json();
+
+      loadEl.style.display = 'none';
+      if(!items || !items.length){
+        listEl.innerHTML = '<div class="text-muted px-3">유사한 판례가 없습니다.</div>';
+        loaded = true; return;
+      }
+
+      listEl.innerHTML = items.map((it, idx) => {
+        const esc = s => String(s||'').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+        const sub = [it.court, it.caseNumber, it.judgedAt].filter(Boolean).join(' · ');
+        const summary = esc((it.summary||'').slice(0,150)) + ((it.summary||'').length>150?'…':'');
+        const score = Number(it.score||0).toFixed(2);
+        const id = (it.id ?? it.caseId ?? '').toString();
+        const href = it.detailUrl || `/view/lawcases/${id}`; // 라우팅 맞게 수정 가능
+
+        return `
+          <a class="list-group-item list-group-item-action py-3" href="${href}">
+            <div class="d-flex w-100 justify-content-between">
+              <h6 class="mb-1">${idx+1}. ${esc(it.title)}</h6>
+              <small class="text-muted">${esc(sub)}</small>
+            </div>
+            <p class="mb-1 small">${summary}</p>
+            <small class="text-muted">score: ${score}</small>
+          </a>
+        `;
+      }).join('');
+
+      loaded = true;
+    }catch(e){
+      loadEl.style.display = 'none';
+      listEl.innerHTML = '<div class="text-danger px-3">불러오는 중 오류가 발생했습니다. 로그인을 해주세요</div>';
+    }
+  });
+
+  // 패널 닫힐 때마다 새로 불러오고 싶으면 주석 해제:
+  // panel.addEventListener('hidden.bs.offcanvas', () => { loaded = false; });
+})();
+</script>
+{{> layout/footer}}
